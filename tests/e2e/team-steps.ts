@@ -5,7 +5,7 @@
 import { expect, type Page } from '@playwright/test';
 import { fillSecret } from './fill-secret';
 
-/** Signs the captain up and waits for the race list. The email is a private mailbox on staging, so it goes in with fillSecret. */
+/** Signs the captain up and waits until they are logged in. The list heading is not a signal: it reads "Other races" while a headliner is pinned (staging has one). The email is a private mailbox on staging, so it goes in with fillSecret. */
 export async function signUp(page: Page, { id, email, password }: { id: string; email: string; password: string }) {
   await page.goto('/register/signup');
   await page.getByLabel('First name').fill('Captain');
@@ -15,14 +15,18 @@ export async function signUp(page: Page, { id, email, password }: { id: string; 
   await fillSecret(page.getByLabel('Password', { exact: true }), password);
   await fillSecret(page.getByLabel('Confirm password'), password);
   await page.getByRole('button', { name: 'Create account' }).click();
-  await expect(page.getByRole('heading', { name: 'Choose your race' })).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Log out' })).toBeVisible();
 }
 
-/** From the race list: starts a team in the race ("Start a team", or "Start another team" for a captain who has one). Returns the team id. */
+/** From the race list: starts a team in the race ("Start a team", or "Start another team" for a captain who has one, which also answers the in-progress teams dialog). Returns the team id. */
 export async function startTeam(page: Page, raceName: string, teamName: string): Promise<number> {
   await page.goto('/register');
   const raceCard = page.getByRole('listitem').filter({ has: page.getByRole('heading', { name: raceName }) });
-  await raceCard.getByRole('link', { name: /^Start (a|another) team$/ }).click();
+  const start = raceCard.getByRole('link', { name: /^Start (a|another) team$/ });
+  const another = /another/.test(await start.innerText());
+  await start.click();
+  // A captain with an unfinalized team in this race gets the in-progress teams dialog; only its buttons close it.
+  if (another) await page.getByRole('button', { name: 'No, start a new team' }).click();
 
   await expect(page.getByRole('heading', { name: 'Create your team' })).toBeVisible();
   await page.getByLabel('Team name').fill(teamName);
