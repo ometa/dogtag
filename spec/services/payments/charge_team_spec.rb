@@ -405,6 +405,74 @@ describe Payments::ChargeTeam do
       expect(Rails.logger).to have_received(:error).with(/Charge outcome unknown \(Stripe::InvalidRequestError/)
     end
 
+    describe "when Stripe replays a saved server error for the key (a stuck key)" do
+      let(:stuck_key) { ChargeAttempt.find_by!(team: team, requirement: requirement).idempotency_key }
+
+      # Every request with the stuck key answers the saved 5xx; a new key reaches Stripe.
+      def stick_key(status: 500)
+        allow(gateway).to receive(:create_charge).and_wrap_original do |original, params, idempotency_key:|
+          raise Stripe::APIError.new("An error occurred with our API", status) if idempotency_key == stuck_key
+
+          original.call(params, idempotency_key: idempotency_key)
+        end
+      end
+
+      before do
+        gateway.lose_next_answers(Stripe::APIConnectionError.new("timed out"))
+        expect(call.error_code).to eq(:stripe_error)
+      end
+
+      it "records the charge Stripe made under the key instead of charging again" do
+        stick_key
+
+        result = call(stripe_token: "tok_mastercard")
+
+        expect(result.ok).to be(true)
+        expect(stripe_charges.size).to eq(1)
+        expect(result.completed_requirement.charge_id).to eq(stripe_charges.first)
+        expect(ChargeAttempt.count).to eq(0)
+      end
+
+      it "charges afresh under a new key, with an alert, when Stripe has no charge for it" do
+        stick_key
+        allow(gateway).to receive(:charges_since).and_return([].each)
+
+        result = call(stripe_token: "tok_mastercard")
+
+        expect(result.ok).to be(true)
+        expect(stripe_charges.size).to eq(2)
+        expect(result.completed_requirement.charge_id).to eq(stripe_charges.last)
+        expect(ChargeAttempt.count).to eq(0)
+        expect(Rails.logger).to have_received(:error).with(/replayed a server error \(500\) for key #{stuck_key}.*charging afresh under a new key/)
+      end
+
+      it "keeps the attempt on a 409, where the first request may still be running" do
+        stick_key(status: 409)
+
+        result = call(stripe_token: "tok_mastercard")
+
+        expect(result.error_code).to eq(:stripe_error)
+        expect(stripe_charges.size).to eq(1)
+        expect(ChargeAttempt.count).to eq(1)
+      end
+    end
+
+    it "does not record an earlier charge that was refunded at Stripe before the racer paid again" do
+      gateway.lose_next_answers(Stripe::APIConnectionError.new("timed out"))
+      expect(call.error_code).to eq(:stripe_error)
+      first_charge = stripe_charges.first
+      gateway.refund_outside(first_charge)
+
+      result = call(stripe_token: "tok_mastercard")
+
+      expect(result.ok).to be(true)
+      expect(stripe_charges.size).to eq(2)
+      expect(result.completed_requirement.charge_id).to eq(stripe_charges.last)
+      expect(result.completed_requirement.charge_id).not_to eq(first_charge)
+      expect(ChargeAttempt.count).to eq(0)
+      expect(Rails.logger).to have_received(:error).with(/Charge #{first_charge} .* was refunded at Stripe before it was recorded/)
+    end
+
     describe "an attempt older than Stripe keeps idempotency keys" do
       before do
         gateway.lose_next_answers(Stripe::APIConnectionError.new("timed out"))

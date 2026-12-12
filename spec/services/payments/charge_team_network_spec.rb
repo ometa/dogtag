@@ -50,6 +50,8 @@ describe Payments::ChargeTeam, "over HTTP" do
 
   it "keeps the key when both tries time out, and the next payment sends it again instead of a new charge" do
     stub_charges.to_timeout.times(2).then.to_return(body: charge_json)
+    reread = stub_request(:get, "#{charges_url}/ch_wire").with(query: { "expand" => ["refunds"] })
+                                                         .to_return(body: charge_json)
 
     first = call
     expect(first.error_code).to eq(:stripe_error)
@@ -60,6 +62,7 @@ describe Payments::ChargeTeam, "over HTTP" do
     expect(second.ok).to be(true)
     expect(second.completed_requirement.charge_id).to eq("ch_wire")
     expect(charge_keys).to eq([key, key, key])
+    expect(reread).to have_been_requested.once # the saved answer is read again, in case staff refunded the charge since
     expect(ChargeAttempt.count).to eq(0)
   end
 end

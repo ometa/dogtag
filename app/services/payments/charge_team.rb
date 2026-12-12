@@ -141,12 +141,42 @@ module Payments
     end
 
     # Stripe answers a replayed key with the saved answer of the first request: the charge, or its error.
+    # That answer can be stale: the charge may have been refunded since (still_charged), and if the first
+    # request ended in a server error, Stripe saved and keeps replaying that error (a stuck key).
     def replay(attempt)
-      send_charge(attempt)
+      still_charged(send_charge(attempt), attempt)
     rescue Stripe::CardError, Stripe::InvalidRequestError => e
       raise if idempotency_error?(e)
 
       nil
+    rescue Stripe::APIError => e
+      raise unless stuck_key?(e)
+
+      stuck_key_charge(attempt, e)
+    end
+
+    # The saved answer still says "not refunded" when staff refunded the unrecorded charge at Stripe before
+    # the racer paid again, so the charge is read afresh. A refunded charge is not the payment: nil, and the
+    # payer is charged afresh.
+    def still_charged(charge, attempt)
+      current = gateway.retrieve_charge(charge.id)
+      return charge unless current[:refunded] || current[:amount_refunded].to_i.positive?
+
+      alert("Charge #{charge.id} (key #{attempt.idempotency_key}) for team #{team.id}, requirement #{requirement.id} was refunded at Stripe before it was recorded; charging afresh.")
+      nil
+    end
+
+    # A 5xx (not a 409, which means the first request is still running) saved under the key is replayed
+    # until Stripe forgets the key. The charge may still have been made, so look for it before giving up
+    # on the key; with none, nil makes the payer charge afresh under a new key.
+    def stuck_key?(error) = error.http_status.to_i >= 500
+
+    def stuck_key_charge(attempt, error)
+      charge = find_unrecorded_charge(attempt)
+      unless charge
+        alert("Stripe replayed a server error (#{error.http_status}) for key #{attempt.idempotency_key}, team #{team.id}, requirement #{requirement.id}, and has no charge for it; charging afresh under a new key. If the card shows two charges, refund one.")
+      end
+      charge
     end
 
     # Past the replay window Stripe may have forgotten the key, so look for the charge itself.
