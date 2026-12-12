@@ -9,13 +9,13 @@ module Payments
   class StripeGateway
     def retrieve_customer(id) = Stripe::Customer.retrieve(id)
 
-    def create_customer(source:, email:, metadata:)
-      Stripe::Customer.create(source: source, email: email, metadata: metadata)
+    def create_customer(card:, email:, metadata:)
+      Stripe::Customer.create(card: card, email: email, metadata: metadata)
     end
 
-    # Makes +source+ (a card token) the customer's default card and updates the email. Returns the saved customer.
-    def update_customer(customer, source:, email:)
-      customer.source = source
+    # Makes +card+ (a card token) the customer's default card and updates the email. Returns the saved customer.
+    def update_customer(customer, card:, email:)
+      customer.card = card
       customer.email = email
       customer.save
     end

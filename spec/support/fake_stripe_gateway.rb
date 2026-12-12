@@ -39,13 +39,13 @@ class FakeStripeGateway
     @customers.fetch(id) { raise Stripe::InvalidRequestError.new("No such customer: #{id}", "id", 404) }
   end
 
-  def create_customer(source:, email:, metadata:)
-    customer = { id: next_id("cus"), object: "customer", email: email, default_source: source, metadata: metadata }
+  def create_customer(card:, email:, metadata:)
+    customer = { id: next_id("cus"), object: "customer", email: email, default_source: card, metadata: metadata }
     @customers[customer[:id]] = Stripe::Customer.construct_from(customer)
   end
 
-  def update_customer(customer, source:, email:)
-    updated = retrieve_customer(customer.id).to_hash.merge(email: email, default_source: source)
+  def update_customer(customer, card:, email:)
+    updated = retrieve_customer(customer.id).to_hash.merge(email: email, default_source: card)
     @customers[customer.id] = Stripe::Customer.construct_from(updated)
   end
 

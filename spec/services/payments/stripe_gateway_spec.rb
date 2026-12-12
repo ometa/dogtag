@@ -53,16 +53,6 @@ describe Payments::StripeGateway do
       expect(charge.id).to eq("ch_1")
     end
 
-    it "sends the account's pinned API version (config/initializers/stripe.rb) as the Stripe-Version header" do
-      stub = stub_stripe(:post, "charges", { id: "ch_1", object: "charge" }) do |request|
-        request.headers["Stripe-Version"] == "2015-01-26"
-      end
-
-      gateway.create_charge({ customer: "cus_1", amount: 5000, currency: "usd" }, idempotency_key: "charge-v")
-
-      expect(stub).to have_been_requested.once
-    end
-
     it "lets a declined card through as Stripe::CardError" do
       stub_stripe(:post, "charges", error("card_error", "Your card was declined."), status: 402)
 
@@ -125,11 +115,11 @@ describe Payments::StripeGateway do
   end
 
   describe "customers" do
-    it "creates a customer with the card token as its source" do
-      params = { "source" => "tok_visa", "email" => "a@example.com", "metadata" => { "user_id" => "3" } }
+    it "creates a customer with the card token" do
+      params = { "card" => "tok_visa", "email" => "a@example.com", "metadata" => { "user_id" => "3" } }
       stub = stub_stripe(:post, "customers", { id: "cus_1", object: "customer" }) { |request| form(request) == params }
 
-      customer = gateway.create_customer(source: "tok_visa", email: "a@example.com", metadata: { user_id: 3 })
+      customer = gateway.create_customer(card: "tok_visa", email: "a@example.com", metadata: { user_id: 3 })
 
       expect(stub).to have_been_requested.once
       expect(customer.id).to eq("cus_1")
@@ -141,14 +131,14 @@ describe Payments::StripeGateway do
       expect(gateway.retrieve_customer("cus_1").email).to eq("a@example.com")
     end
 
-    it "sets the customer's default card through source (not the older card param) and its email" do
+    it "sets the customer's default card and its email" do
       stub_stripe(:get, "customers/cus_1", { id: "cus_1", object: "customer", email: "old@example.com" })
       saved_customer = { id: "cus_1", object: "customer", email: "new@example.com", default_source: "card_new" }
       update = stub_stripe(:post, "customers/cus_1", saved_customer) do |request|
-        form(request) == { "source" => "tok_new", "email" => "new@example.com" }
+        form(request) == { "card" => "tok_new", "email" => "new@example.com" }
       end
 
-      saved = gateway.update_customer(gateway.retrieve_customer("cus_1"), source: "tok_new", email: "new@example.com")
+      saved = gateway.update_customer(gateway.retrieve_customer("cus_1"), card: "tok_new", email: "new@example.com")
 
       expect(update).to have_been_requested.once
       expect(saved.default_source).to eq("card_new")

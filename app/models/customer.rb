@@ -13,7 +13,7 @@
 #
 # You should have received a copy of the GNU General Public License
 # along with dogtag.  If not, see <http://www.gnu.org/licenses/>.
-# The Stripe customer for a user, with the card being paid with as its default source. All Stripe calls go
+# The Stripe customer for a user, with the card being paid with as its default card. All Stripe calls go
 # through Payments::StripeGateway; callers that already hold one (Payments::ChargeTeam) pass it in.
 class Customer
   class << self
@@ -31,7 +31,7 @@ class Customer
       # update the customer with new token and email
       # todo: we should probably only update this when a
       # user's charge fails instead of all the time.
-      gateway.update_customer(customer, source: stripe_token, email: stripe_email)
+      gateway.update_customer(customer, card: stripe_token, email: stripe_email)
     end
 
     private
@@ -60,7 +60,7 @@ class Customer
     def create_new_customer(current_user, stripe_token, stripe_email, gateway)
       user = User.find(current_user.id)
       customer = gateway.create_customer(
-        source: stripe_token,
+        card: stripe_token,
         email: stripe_email,
         metadata: {
           user_id: user.id
