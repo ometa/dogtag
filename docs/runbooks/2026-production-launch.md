@@ -33,7 +33,7 @@ Still missing:
   `@playwright/test` or `imapflow` install and `/register` still loads, run
   `heroku config:set NPM_CONFIG_OMIT=dev -a dogtag`.
 
-Unused leftovers (harmless): `LOG_LEVEL_RAILS`, `DOMAIN_NAME`, `GOOGLE_ANALYTICS`, `NEW_RELIC_APP_NAME`.
+Unused leftovers (harmless): `LOG_LEVEL_RAILS`, `DOMAIN_NAME`. `GOOGLE_ANALYTICS` and `NEW_RELIC_APP_NAME` were unset on 2026-12-16 (New Relic is no longer in the app).
 
 Monthly cost once running matches staging: about $22 (Postgres essential-0 $5,
 Redis mini $3, Basic web $7 and Basic worker $7).
